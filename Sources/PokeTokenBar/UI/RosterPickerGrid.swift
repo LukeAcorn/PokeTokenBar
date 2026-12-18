@@ -99,8 +99,13 @@ struct RosterPickerGrid: View {
                 // Always a real name, never async — every mon here is owned by this trainer, so
                 // it's already dex-unlocked (unlike TradeView's counterpart column, which needs
                 // CompanionStore.resolvedSpeciesName's network fallback for an unseen species).
-                Text(companion.speciesName(mon.currentID)).font(.system(size: 8, weight: .semibold))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                // Gender beside the name, so it's clear what you're offering. Same 8pt as the name,
+                // so the tile keeps the height the empty team slots are sized to.
+                HStack(spacing: 2) {
+                    Text(companion.speciesName(mon.currentID)).font(.system(size: 8, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    MonGenderMark(store: companion, mon: mon, size: 8)
+                }
                 Text(companion.l.pcLevel(mon.level)).font(.system(size: 7)).foregroundStyle(.secondary).lineLimit(1)
                 if let monTypes = types?[mon.id] {
                     HStack(spacing: 2) {

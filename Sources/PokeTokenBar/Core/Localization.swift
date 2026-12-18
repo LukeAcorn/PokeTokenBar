@@ -1334,6 +1334,25 @@ struct L {
         case .rarityDesc: return sortRarity
         }
     }
+    var sortJoinedAsc: String { t("들어온 순", "Oldest First", "加わった順", "Más antiguos") }
+    var sortJoinedDesc: String { t("최근에 들어온 순", "Most Recent", "最近加わった順", "Más recientes") }
+    var sortLevelDesc: String { t("레벨 (높은 순)", "Level (High to Low)", "レベル（高い順）", "Nivel (mayor a menor)") }
+    var sortTokensToMaxDesc: String { t("만렙까지 남은 토큰 (많은 순)", "Most Tokens to Max Level", "最大レベルまでのトークン（多い順）", "Más tokens hasta el nivel máx.", "Le plus de jetons avant le niveau max", "Mais tokens até o nível máx.") }
+    var sortTokensToMaxAsc: String { t("만렙까지 남은 토큰 (적은 순)", "Fewest Tokens to Max Level", "最大レベルまでのトークン（少ない順）", "Menos tokens hasta el nivel máx.", "Le moins de jetons avant le niveau max", "Menos tokens até o nível máx.") }
+    func label(for option: CompanionStore.PCSortOption) -> String {
+        switch option {
+        case .oldestFirst: return sortJoinedAsc
+        case .recentFirst: return sortJoinedDesc
+        case .levelDesc: return sortLevelDesc
+        case .tokensToMaxDesc: return sortTokensToMaxDesc
+        case .tokensToMaxAsc: return sortTokensToMaxAsc
+        case .numberAsc: return sortDexNumberAsc
+        case .numberDesc: return sortDexNumberDesc
+        case .nameAsc: return sortNameAsc
+        case .nameDesc: return sortNameDesc
+        case .rarityDesc: return sortRarity
+        }
+    }
     func label(for option: CompanionStore.CatchLogSortOption) -> String {
         switch option {
         case .recentFirst: return sortDateDesc
@@ -1356,6 +1375,13 @@ struct L {
     var pcOpenDexEntryHint: String { t("이 포켓몬의 도감 페이지 — 배틀 정보와 추천 육성", "This Pokémon's Pokédex page — battle info and suggested build", "このポケモンの図鑑ページ — バトル情報とおすすめ育成", "Página de la Pokédex de este Pokémon: info de combate y build recomendado") }
     var dexNotSeen: String { t("아직 못 만남", "Not seen yet", "まだ見ていない", "Aún no visto") }
     var battleInfoTitle: String { t("배틀 정보", "Battle info", "バトル情報", "Info de combate") }
+    // PC grade badge + filter — the same S–F rating as Battle info, on each owned mon.
+    var pcGradeFilterTitle: String { t("등급", "Grade", "ランク", "Rango") }
+    var pcGradeFilterAll: String { t("모든 등급", "All grades", "すべてのランク", "Todos los rangos") }
+    var pcGradeFilterHint: String { t("등급으로 필터 — 도감 배틀 정보의 S~F 등급", "Filter by grade — the S–F rating from the Pokédex's Battle info", "ランクで絞り込み — 図鑑のバトル情報のS〜Fランク", "Filtrar por rango: la valoración S–F de la info de combate de la Pokédex") }
+    func pcGradeLabel(_ tier: CompetitiveTier) -> String {
+        t("등급 \(tier.rawValue)", "Grade \(tier.rawValue)", "ランク \(tier.rawValue)", "Rango \(tier.rawValue)")
+    }
     func battleTierHelp(_ smogonTier: String) -> String {
         t("Smogon 5세대 싱글 티어: \(smogonTier)", "Smogon Gen 5 singles tier: \(smogonTier)", "Smogon第5世代シングルのティア：\(smogonTier)", "Tier de individuales de Smogon Gen 5: \(smogonTier)")
     }

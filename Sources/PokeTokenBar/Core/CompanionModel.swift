@@ -139,6 +139,13 @@ enum PokemonBalance {
         let frac = min(1.0, Double(xp) / Double(total))
         return 1 + Int((99.0 * frac).rounded(.down))
     }
+
+    /// Tokens still needed to reach Lv.100 — the rarity's graduation total minus everything absorbed so
+    /// far. 0 once there (an evolution-locked mon can run past its total, so this clamps).
+    static func tokensToMaxLevel(rarity: Rarity, totalForms: Int, stageIndex: Int, usedAtStage: Int) -> Int {
+        let xp = cumulativeXP(rarity: rarity, totalForms: totalForms, stageIndex: stageIndex, usedAtStage: usedAtStage)
+        return max(0, graduationTotal(rarity) - xp)
+    }
 }
 
 /// 인벤토리 아이템 종류 — rawValue 로 CompanionState.inventory 에 저장.
@@ -950,6 +957,9 @@ struct MonState: Codable, Sendable, Identifiable, Equatable {
     var reachedPathIDs: [Int] { pathIDs.isEmpty ? [baseID] : Array(pathIDs.prefix(min(stageIndex, pathIDs.count - 1) + 1)) }
     /// 표시 전용 레벨(Lv.1~100) — PokemonBalance.level 참고.
     var level: Int { PokemonBalance.level(rarity: rarity, totalForms: totalForms, stageIndex: stageIndex, usedAtStage: usedAtStage) }
+    var tokensToMaxLevel: Int {
+        PokemonBalance.tokensToMaxLevel(rarity: rarity, totalForms: totalForms, stageIndex: stageIndex, usedAtStage: usedAtStage)
+    }
     /// 화면/계산에 실제로 쓸 IV — 진짜 부화 롤(ivs)이 있으면 그것, 없으면(구버전 개체) id 로 결정적
     /// 대체, 그 위에 하이퍼트레이닝 완료 스탯을 31로 덮어쓴다. 이 결과만 스탯 계산(StatCalc.compute)과
     /// 배틀 전송(BattleClient.primitive)에 쓰인다 — `ivs` 자체는 절대 안 바뀐다.
@@ -967,7 +977,11 @@ struct MonState: Codable, Sendable, Identifiable, Equatable {
     }
     /// The gender to show and pair with — the hatch roll if there is one, otherwise a fixed value from
     /// the id against `genderRate` (the line base's `gender_rate`). nil until that rate is loaded.
+    /// Read gender through this, not `gender`: a disguised Ditto rolled `gender` against its disguise
+    /// species at hatch and the reveal keeps it, but Ditto is genderless. While still disguised,
+    /// `currentID` is the disguise, so the mark keeps showing the disguise's gender.
     func effectiveGender(genderRate: Int?) -> Gender? {
+        if currentID == PokemonOdds.dittoSpeciesID { return .genderless }
         if let gender { return gender }
         guard let genderRate else { return nil }
         return StatCalc.legacyGender(monID: id, genderRate: genderRate)

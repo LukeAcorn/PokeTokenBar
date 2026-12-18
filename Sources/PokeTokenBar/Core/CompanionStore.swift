@@ -315,6 +315,11 @@ final class CompanionStore {
                     names: entry.names?.values.flatMap(\.values) ?? [])
         }
 
+        /// A PC member matches through any stage it has reached, by number or by any stored name.
+        func matches(_ mon: MonState, names: [String]) -> Bool {
+            matches(ids: mon.reachedPathIDs, names: names)
+        }
+
         private func matches(ids: [Int], names: [String]) -> Bool {
             if let number, ids.contains(number) { return true }
             // Partial numbers keep working: "25" also finds #125, "#25" finds #25 and #250.
@@ -358,6 +363,64 @@ final class CompanionStore {
                 }
                 return $0.id < $1.id
             }
+        }
+    }
+
+    /// A PC member's competitive grade (S–F): the tier of the species it *currently* is, from the
+    /// bundled catalog — the same number the Pokédex's Battle info shows for that species. Nil for a
+    /// species the catalog doesn't rate (or when the catalog failed to load).
+    func grade(of mon: MonState, catalog: CompetitiveDex = .shared) -> CompetitiveTier? {
+        catalog.entries[mon.currentID]?.tier
+    }
+
+    /// Filters and sorts the PC — the same search rule, shiny toggle and rarity chips as the Pokédex and
+    /// Catch Log, plus a grade filter. Names come from the Pokédex's saved names for each reached stage,
+    /// in every language. `catalog` is injectable so tests don't depend on the bundled ratings.
+    func filteredParty(query: String = "", rarity: Rarity? = nil, grade: CompetitiveTier? = nil,
+                       shinyOnly: Bool = false, sort: PCSortOption = .pcDefault,
+                       catalog: CompetitiveDex = .shared) -> [MonState] {
+        var result = state.party
+        if let rarity { result = result.filter { $0.rarity == rarity } }
+        if let grade { result = result.filter { self.grade(of: $0, catalog: catalog) == grade } }
+        if shinyOnly { result = result.filter(\.isShiny) }
+        if let matcher = DexSearchMatcher(query) {
+            result = result.filter { mon in
+                let names = mon.reachedPathIDs.flatMap { state.dexUnlocked[$0]?.names.map { Array($0.values) } ?? [] }
+                return matcher.matches(mon, names: names)
+            }
+        }
+        return sortParty(result, by: sort)
+    }
+
+    /// Sorts PC members. `.oldestFirst` is the PC's own order (the order they joined); every other
+    /// sort falls back to it on ties, so equal mons never swap places between renders.
+    func sortParty(_ party: [MonState], by sort: PCSortOption) -> [MonState] {
+        let joined = Dictionary(uniqueKeysWithValues: state.party.enumerated().map { ($0.element.id, $0.offset) })
+        func tie(_ a: MonState, _ b: MonState) -> Bool { (joined[a.id] ?? 0) < (joined[b.id] ?? 0) }
+        switch sort {
+        case .oldestFirst: return party.sorted(by: tie)
+        case .recentFirst: return party.sorted { tie($1, $0) }
+        case .levelDesc: return party.sorted { $0.level != $1.level ? $0.level > $1.level : tie($0, $1) }
+        case .tokensToMaxDesc, .tokensToMaxAsc:
+            // Mons already at max level (0 left) go last either way — "fewest" means closest to done,
+            // and a finished mon has nothing left to watch.
+            let most = sort == .tokensToMaxDesc
+            return party.sorted {
+                let a = $0.tokensToMaxLevel, b = $1.tokensToMaxLevel
+                if (a == 0) != (b == 0) { return b == 0 }
+                return a != b ? (most ? a > b : a < b) : tie($0, $1)
+            }
+        case .numberAsc: return party.sorted { $0.currentID != $1.currentID ? $0.currentID < $1.currentID : tie($0, $1) }
+        case .numberDesc: return party.sorted { $0.currentID != $1.currentID ? $0.currentID > $1.currentID : tie($0, $1) }
+        case .nameAsc, .nameDesc:
+            let ascending = sort == .nameAsc
+            return party.sorted {
+                let cmp = speciesName($0.currentID).localizedCompare(speciesName($1.currentID))
+                if cmp == .orderedSame { return tie($0, $1) }
+                return (cmp == .orderedAscending) == ascending
+            }
+        case .rarityDesc:
+            return party.sorted { $0.rarity.sortRank != $1.rarity.sortRank ? $0.rarity.sortRank > $1.rarity.sortRank : tie($0, $1) }
         }
     }
 
@@ -464,6 +527,25 @@ final class CompanionStore {
         case nameAsc
         case nameDesc
         case rarityDesc
+
+        var id: String { rawValue }
+    }
+
+    /// Case order is the sort menu's order.
+    enum PCSortOption: String, CaseIterable, Identifiable, Sendable {
+        case recentFirst
+        case oldestFirst
+        case levelDesc
+        case tokensToMaxDesc
+        case tokensToMaxAsc
+        case numberAsc
+        case numberDesc
+        case nameAsc
+        case nameDesc
+        case rarityDesc
+
+        /// What the PC opens with — the view's initial sort and `filteredParty`'s default.
+        static let pcDefault: PCSortOption = .recentFirst
 
         var id: String { rawValue }
     }
@@ -1628,7 +1710,7 @@ final class CompanionStore {
 
     /// The gender to show — the hatch roll, or the fixed fallback once the line's ratio is loaded.
     func gender(of mon: MonState) async -> Gender? {
-        if let gender = mon.gender { return gender }
+        if let known = mon.effectiveGender(genderRate: nil) { return known }
         return mon.effectiveGender(genderRate: await eggInfo(speciesID: mon.baseID)?.genderRate)
     }
 

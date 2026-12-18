@@ -16,6 +16,19 @@ read_when:
 
 ## 판정·데이터
 
+- **A disguised Ditto's hatch rolls are the disguise species' rolls.** Gender, ability and the
+  starting moves are rolled against the disguise at hatch, and `revealDitto` changes only the line
+  fields, so a revealed Ditto kept a Poochyena's `gender: male` and showed "Ditto ♂" once PC and
+  trade tiles gained a gender mark. Ditto is genderless. Why it was missed: gender tests only used
+  ordinary hatches, and the Day Care compatibility check ignores a Ditto's gender, so nothing that
+  read the value could go wrong until it was displayed. `MonState.effectiveGender` now returns
+  genderless when `currentID` is Ditto, without migrating the save. While still disguised, the
+  disguise's gender stays, so the mark doesn't reveal the secret. Read gender only through
+  `effectiveGender` / `CompanionStore.gender(of:)`, never `mon.gender`. Guard:
+  `DayCareTests.testRevealedDittoIsGenderlessDespiteItsDisguiseRoll`. Open in the same class: a revealed
+  Ditto keeps the disguise's ability (e.g. `run-away`) and moves. That needs a design decision,
+  because changing them would change saved data.
+
 - **An idle day must not erase historical usage.** The store admitted enrichment-only snapshots
   only for a positive active block, so providers with no usage today lost their week/month totals
   and chart. Earlier tests deliberately rejected even positive historical totals to hide unused
@@ -650,6 +663,25 @@ read_when:
   초록인데 #174 가 다시 산다. (#174)
 
 ## 표시·UI
+
+- **A `.task` that loads a view's content can't hang off a view that draws nothing until it loads.**
+  `MonGenderMark` rendered no view while the gender was unknown and carried the `.task` that loads
+  it. Inside a picker tile (a Button label in a LazyVGrid) SwiftUI never started that task, so the 25
+  mons saved before genders existed never got a ♂/♀ on the trade and battle pickers. Mons with a
+  saved gender showed one because they don't need the load. Why it was missed: the first hosting test
+  put the mark on its own in an `NSHostingController`, and there the task does start. It only fails
+  when hosted the way the app uses it. Hang the task off something that always draws (here a 0×0
+  `Color.clear` in a `ZStack`), or show a placeholder ("···", as `MoveRow` does). Guard:
+  `MonGenderMarkHostingTests`, which hosts the real `RosterPickerGrid`. The sweep of every
+  `.task`/`.onAppear` in `UI/` found no other modifier on a view that can be empty.
+
+- **Collection's fixed 520pt height doesn't clip — content that's too tall pushes up over the tab
+  bar.** Adding rarity chips and a search bar to the PC overlapped its segmented control with the
+  popover's Home/Shop/Bag tabs, and its page counter with the footer icons. The Pokédex grid fits the
+  same controls because its cells are shorter; PC cells carry a progress bar, so six rows no longer fit
+  and SwiftUI centred the overflow. No test measures the popover layout, so it only showed in the app.
+  When a Collection screen gains a row, redo the budget in `CollectionView.contentHeight`'s comment
+  for that screen's cell height (the PC now shows 5 rows) and check it in the running app.
 
 - **"재인증하라" 플래그는 성공뿐 아니라 "조회할 로그인이 없음"(nil) 에서도 내린다.** Cursor 401 뒤
   로그아웃·`CURSOR_USAGE_API=0` 이면 `fetch()` 가 던지지 않고 nil 을 주는데, 플래그 해제가

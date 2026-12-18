@@ -46,21 +46,42 @@ struct GenderMark: View {
     let l: L
     /// Keep a mark's width when there's none, so list rows line up. Off where the mark sits centred.
     var reservesSpace = true
+    var size: CGFloat = 11
 
     var body: some View {
         switch gender {
         case .male?:
-            Text("♂").font(.system(size: 11, weight: .bold)).foregroundStyle(.blue)
+            Text("♂").font(.system(size: size, weight: .bold)).foregroundStyle(.blue)
                 .accessibilityLabel(l.genderLabel(.male))
         case .female?:
-            Text("♀").font(.system(size: 11, weight: .bold)).foregroundStyle(.pink)
+            Text("♀").font(.system(size: size, weight: .bold)).foregroundStyle(.pink)
                 .accessibilityLabel(l.genderLabel(.female))
         case .genderless?, nil:
             // Same footprint as a mark, so rows line up whether or not a gender shows.
             if reservesSpace {
-                Text("♂").font(.system(size: 11, weight: .bold)).hidden().accessibilityHidden(true)
+                Text("♂").font(.system(size: size, weight: .bold)).hidden().accessibilityHidden(true)
             }
         }
+    }
+}
+
+/// A mon's ♂/♀, for tiles that only hold the mon. Mons hatched before genders were rolled need their
+/// line's gender ratio first, so the mark fills in once that loads; until then it shows nothing.
+struct MonGenderMark: View {
+    let store: CompanionStore
+    let mon: MonState
+    var size: CGFloat = 11
+    @State private var loaded: Gender?
+
+    var body: some View {
+        // The task hangs off a zero-size Color.clear, not GenderMark: until the gender loads GenderMark
+        // draws nothing, and inside a tile (Button label in a LazyVGrid) SwiftUI never started a task
+        // on it — mons saved without a gender never got a mark (MonGenderMarkHostingTests).
+        ZStack {
+            Color.clear.frame(width: 0, height: 0)
+            GenderMark(gender: mon.effectiveGender(genderRate: nil) ?? loaded, l: store.l, reservesSpace: false, size: size)
+        }
+        .task(id: mon.id) { loaded = await store.gender(of: mon) }
     }
 }
 

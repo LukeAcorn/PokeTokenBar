@@ -214,6 +214,23 @@ final class DayCareTests: XCTestCase {
         XCTAssertNil(Self.mon("z", base: 1, gender: nil).effectiveGender(genderRate: nil), "unknown until the ratio loads")
     }
 
+    /// A disguised Ditto rolls its gender against the disguise species at hatch, and the reveal keeps
+    /// that saved roll. Once it is a Ditto it shows as genderless; while disguised it keeps the
+    /// disguise's gender, so the mark doesn't give the secret away.
+    func testRevealedDittoIsGenderlessDespiteItsDisguiseRoll() async {
+        var revealed = Self.mon("dittoR", base: PokemonOdds.dittoSpeciesID, gender: .male)
+        revealed.dittoDisguise = 261
+        revealed.dittoRevealed = true
+        XCTAssertEqual(revealed.effectiveGender(genderRate: nil), .genderless)
+        XCTAssertEqual(revealed.effectiveGender(genderRate: 4), .genderless)
+        var disguised = Self.mon("dittoD", base: 261, gender: .male)
+        disguised.dittoDisguise = 261
+        XCTAssertEqual(disguised.effectiveGender(genderRate: nil), .male, "the disguise keeps its gender")
+        let s = store(edit: { $0.party.append(revealed) })
+        let gender = await s.gender(of: revealed)
+        XCTAssertEqual(gender, .genderless, "the store's lookup, which the trade and PC tiles use")
+    }
+
     // MARK: Drop-off
 
     func testDropOffChargesFeeLocksParentsAndCopiesTraits() async {

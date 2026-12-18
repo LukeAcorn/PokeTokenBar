@@ -1352,9 +1352,20 @@ private struct PartyGridView: View {
     @State private var page = 0
     @State private var selectedMonID: MonState.ID?
     @State private var showDayCare = false
+    // Same controls as the Pokédex and Catch Log (DexFilterBar + rarity chips).
+    @State private var query = ""
+    @State private var shinyOnly = false
+    @State private var sort: CompanionStore.PCSortOption = .pcDefault
+    @State private var selectedRarity: Rarity?
+    /// Competitive grade (S–F) filter — a menu beside the search bar, not a second chip row: the PC
+    /// is already down to 5 rows to fit the rarity chips, and another row would cost a sixth.
+    @State private var selectedGrade: CompetitiveTier?
 
+    /// 5 rows, not the Pokédex's 6: PC cells are taller (they carry a progress bar), and with the
+    /// rarity chips and search bar a 6th row overflows `CollectionView.contentHeight`, which pushes
+    /// the screen up over the popover's tab bar.
     private static let columns = 4
-    private static let rows = 6
+    private static let rows = 5
     private static let pageSize = columns * rows
     private static let spacing: CGFloat = 4
 
@@ -1365,27 +1376,103 @@ private struct PartyGridView: View {
             MonDetailView(store: store, mon: mon) { selectedMonID = nil }
         } else {
             let party = store.party
-            let pageCount = max(1, (party.count + Self.pageSize - 1) / Self.pageSize)
+            let visible = store.filteredParty(query: query, rarity: selectedRarity, grade: selectedGrade,
+                                              shinyOnly: shinyOnly, sort: sort)
+            let pageCount = max(1, (visible.count + Self.pageSize - 1) / Self.pageSize)
             let current = min(page, pageCount - 1)
-            let slice = Array(party.dropFirst(current * Self.pageSize).prefix(Self.pageSize))
+            let slice = Array(visible.dropFirst(current * Self.pageSize).prefix(Self.pageSize))
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(store.l.pcTitle).font(.callout.weight(.semibold))
-                    Text(store.l.dexTotal(party.count)).font(.caption2).foregroundStyle(.secondary)
-                    Spacer()
-                    Button { showDayCare = true } label: {
-                        Label(store.l.dayCareTitle, systemImage: "house.fill")
-                    }
-                    .buttonStyle(.bordered).controlSize(.small)
-                    .overlay(alignment: .topTrailing) {
-                        if store.hasReadyDayCareEgg {
-                            Circle().fill(.green).frame(width: 7, height: 7).offset(x: 2, y: -2)
-                                .accessibilityLabel(store.l.dayCareEggReadyBanner)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Text(store.l.pcTitle).font(.callout.weight(.semibold))
+                        Text(store.l.dexTotal(party.count)).font(.caption2).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { showDayCare = true } label: {
+                            Label(store.l.dayCareTitle, systemImage: "house.fill")
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .overlay(alignment: .topTrailing) {
+                            if store.hasReadyDayCareEgg {
+                                Circle().fill(.green).frame(width: 7, height: 7).offset(x: 2, y: -2)
+                                    .accessibilityLabel(store.l.dayCareEggReadyBanner)
+                            }
                         }
                     }
+                    rarityChips(party)
                 }
-                grid(slice)
+                HStack(spacing: 6) {
+                    DexFilterBar(l: store.l, query: $query, shinyOnly: $shinyOnly, sort: $sort,
+                                 defaultSort: .pcDefault, label: { store.l.label(for: $0) })
+                    gradeMenu(party)
+                }
+                if visible.isEmpty {
+                    Text(store.l.noSearchResults).font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    grid(slice)
+                }
                 footer(current: current, pageCount: pageCount)
+            }
+            // A new filter or sort changes the page range — always start from the first page.
+            .onChange(of: query) { page = 0 }
+            .onChange(of: shinyOnly) { page = 0 }
+            .onChange(of: sort) { page = 0 }
+            .onChange(of: selectedGrade) { page = 0 }
+            // Names are searched from the Pokédex's saved names — fill any that are missing.
+            .task { await store.backfillMissingDexNames() }
+        }
+    }
+
+    /// Grade filter — one entry per S–F tier with the count of PC members at that grade; grades no
+    /// member holds are listed but disabled, so the ladder always reads the same. The button shows
+    /// the chosen grade's badge, or a neutral rosette when nothing is filtered (like the sort button's
+    /// accent-when-active rule).
+    private func gradeMenu(_ party: [MonState]) -> some View {
+        let counts = Dictionary(grouping: party.compactMap { store.grade(of: $0) }, by: { $0 }).mapValues(\.count)
+        return Menu {
+            Button { selectedGrade = nil } label: {
+                if selectedGrade == nil { Label(store.l.pcGradeFilterAll, systemImage: "checkmark") }
+                else { Text(store.l.pcGradeFilterAll) }
+            }
+            Divider()
+            ForEach(CompetitiveTier.allCases, id: \.self) { tier in
+                let count = counts[tier] ?? 0
+                Button { selectedGrade = tier } label: {
+                    let text = "\(store.l.pcGradeLabel(tier)) · \(count)"
+                    if selectedGrade == tier { Label(text, systemImage: "checkmark") } else { Text(text) }
+                }
+                .disabled(count == 0)
+            }
+        } label: {
+            if let selectedGrade {
+                TierBadge(tier: selectedGrade)
+            } else {
+                Image(systemName: "rosette").font(.system(size: 11)).foregroundStyle(Color.secondary)
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(store.l.pcGradeFilterHint)
+        .accessibilityLabel(selectedGrade.map(store.l.pcGradeLabel) ?? store.l.pcGradeFilterTitle)
+    }
+
+    /// Rarity filter — counts are individuals in the PC, like the Catch Log's chips.
+    private func rarityChips(_ party: [MonState]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(rarityDisplayOrder, id: \.self) { r in
+                let count = party.lazy.filter { $0.rarity == r }.count
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        selectedRarity = (selectedRarity == r) ? nil : r
+                        page = 0
+                    }
+                } label: {
+                    RarityTally(label: store.l.rarityLabel(r), count: count,
+                                color: rarityColor(r), isSelected: selectedRarity == r)
+                }
+                .buttonStyle(.plain)
+                .disabled(count == 0)
+                .help(store.l.dexFilterHint)
             }
         }
     }
@@ -1458,9 +1545,14 @@ private struct PartyMemberCell: View {
             VStack(spacing: 1) {
                 SpriteView(speciesID: mon.currentID, size: Self.thumb, shiny: mon.isShiny, form: mon.form)
                     .frame(width: Self.thumb, height: Self.thumb)
-                Text(store.speciesName(mon.currentID))
-                    .font(.system(size: 9, weight: .semibold))
-                    .lineLimit(1).minimumScaleFactor(0.7)
+                // Gender beside the name, as on the trade and battle pickers. Same 9pt as the name,
+                // so the cell keeps its height.
+                HStack(spacing: 2) {
+                    Text(store.speciesName(mon.currentID))
+                        .font(.system(size: 9, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    MonGenderMark(store: store, mon: mon, size: 9)
+                }
                 ProgressView(value: progress).controlSize(.mini).tint(.orange)
             }
             .frame(maxWidth: .infinity)
@@ -1494,6 +1586,15 @@ private struct PartyMemberCell: View {
                         .accessibilityLabel(store.l.dayCareAtDayCare)
                 }
             }
+            // Competitive grade of the current species — the same letter the Pokédex's Battle info
+            // gives it. Sits above the progress bar like the day-care badge, on the opposite corner.
+            .overlay(alignment: .bottomLeading) {
+                if let grade = store.grade(of: mon) {
+                    TierBadge(tier: grade, size: 7)
+                        .offset(y: -10)
+                        .accessibilityHidden(true)   // the tooltip/accessibility label already says it
+                }
+            }
             .padding(3)
             .background(Color.secondary.opacity(0.06))
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -1511,6 +1612,7 @@ private struct PartyMemberCell: View {
 
     private var tooltip: String {
         var parts = [store.speciesName(mon.currentID), store.l.pcLevel(mon.level), store.l.rarityLabel(mon.rarity)]
+        if let grade = store.grade(of: mon) { parts.append(store.l.pcGradeLabel(grade)) }
         if mon.isShiny { parts.append(store.l.dexShinyLabel) }
         if isTraining { parts.append(store.l.dexRaising) }
         if mon.evolutionLocked { parts.append(store.l.evolutionLockedBadge) }

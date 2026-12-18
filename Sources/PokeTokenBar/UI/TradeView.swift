@@ -671,8 +671,11 @@ struct TradeView: View {
             SpriteView(speciesID: mon.currentID, size: 28, shiny: mon.isShiny, form: mon.form)
             // Instant fallback (own mon, or a species already seen elsewhere) until/unless
             // `ensureNamesResolved` fills in a real name for a counterpart's unseen species.
-            Text(resolvedNames[mon.id] ?? companion.speciesName(mon.currentID))
-                .font(.system(size: 8, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+            HStack(spacing: 2) {
+                Text(resolvedNames[mon.id] ?? companion.speciesName(mon.currentID))
+                    .font(.system(size: 8, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                MonGenderMark(store: companion, mon: mon, size: 8)
+            }
             Text(companion.l.pcLevel(mon.level)).font(.system(size: 7)).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
